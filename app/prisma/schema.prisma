@@ -1,0 +1,306 @@
+// Prisma schema for MADE Document Processing Application
+// Using SQLite for development, designed for PostgreSQL migration
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ============================================================================
+// CORE ENTITIES
+// ============================================================================
+
+/// Represents a processed document in the system
+model Document {
+  id        String   @id @default(cuid())
+
+  // File metadata
+  fileName  String
+  fileSize  Int
+  mimeType  String
+  fileHash  String?  // SHA-256 hash for deduplication
+  fileData  String?  // Base64 encoded file (temporary storage for async processing)
+
+  // Processing status
+  status    DocumentStatus @default(PENDING)
+
+  // Timestamps
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  processedAt DateTime?
+  deletedAt   DateTime? // Soft delete
+
+  // Relations
+  classification Classification?
+  extraction     Extraction?
+  processingLogs ProcessingLog[]
+  batch          Batch?   @relation(fields: [batchId], references: [id])
+  batchId        String?
+
+  @@index([status])
+  @@index([createdAt])
+  @@index([batchId])
+  @@index([fileHash])
+}
+
+enum DocumentStatus {
+  PENDING
+  CLASSIFYING
+  EXTRACTING
+  COMPLETED
+  ERROR
+  REVIEW
+}
+
+/// Classification results from Stage 1 (Traffic Cop)
+model Classification {
+  id           String   @id @default(cuid())
+
+  // Classification output
+  documentType DocumentType
+  subtype      String?
+  confidence   Float    // 0.0 - 1.0
+  reasoning    String
+
+  // Override tracking
+  wasOverridden Boolean      @default(false)
+  originalType  DocumentType?
+  overriddenAt  DateTime?
+
+  // AI model info
+  modelUsed       String @default("gemini-2.5-flash-lite")
+  processingTimeMs Int?
+  pagesAnalyzed   Int    @default(1)  // Number of pages analyzed for classification
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentId String   @unique
+  feedback   ClassificationFeedback[]
+
+  @@index([documentType])
+  @@index([confidence])
+}
+
+enum DocumentType {
+  FLOWSHEET
+  CLINICAL_DOCUMENTATION
+  ORDERS
+  PATIENT_EDUCATION
+  UNKNOWN
+}
+
+/// Extraction results from Stage 2 (Specialist)
+model Extraction {
+  id String @id @default(cuid())
+
+  // Extracted data (polymorphic JSON stored as string for SQLite)
+  extractedData String // JSON string
+
+  // Field-level confidence scores
+  fieldConfidence String? // JSON object: { "fieldPath": confidence }
+
+  // Schema and validation
+  schemaUsed       String?  // e.g., "Orders/Medication Orders"
+  validationResult String?  // JSON: { valid: boolean, errors: {...} }
+  isValid          Boolean  @default(true)
+
+  // AI model info
+  modelUsed        String @default("gemini-2.5-flash")
+  processingTimeMs Int?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentId String   @unique
+
+  // Extracted field indexes (flattened for queryability)
+  extractedFields ExtractionField[]
+
+  @@index([schemaUsed])
+  @@index([isValid])
+}
+
+/// Flattened extraction fields for queryability
+model ExtractionField {
+  id String @id @default(cuid())
+
+  fieldPath  String  // e.g., "orders[0].name", "patientName"
+  fieldValue String  // Stringified value
+  fieldType  String  // "string" | "number" | "date" | "array" | "object"
+  confidence Float?  // Field-level confidence
+  hasError   Boolean @default(false)
+
+  // Relations
+  extraction   Extraction @relation(fields: [extractionId], references: [id], onDelete: Cascade)
+  extractionId String
+
+  @@index([fieldPath])
+  @@index([extractionId])
+}
+
+/// Batch processing group
+model Batch {
+  id String @id @default(cuid())
+
+  // Batch metadata
+  totalItems     Int
+  completedItems Int @default(0)
+  failedItems    Int @default(0)
+
+  // Status
+  status BatchStatus @default(PROCESSING)
+
+  // Webhook notification (optional)
+  webhookUrl    String?  // URL to POST batch completion notification
+  webhookSecret String?  // Secret for HMAC signature verification
+
+  // Timestamps
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
+
+  // Relations
+  documents Document[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+enum BatchStatus {
+  PROCESSING
+  COMPLETED
+  PARTIAL_FAILURE
+  FAILED
+}
+
+/// Processing audit log for tracking all operations
+model ProcessingLog {
+  id String @id @default(cuid())
+
+  // Log details
+  action       LogAction
+  stage        ProcessingStage?
+  status       LogStatus
+  message      String?
+  errorDetails String? // JSON for stack trace, error codes
+
+  // Performance metrics
+  durationMs Int?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  // Relations
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  documentId String
+
+  @@index([documentId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+enum LogAction {
+  UPLOAD
+  CLASSIFY
+  EXTRACT
+  OVERRIDE
+  EXPORT
+  DELETE
+  RETRY
+  CACHE_HIT    // Document found via deduplication
+}
+
+enum ProcessingStage {
+  CLASSIFICATION
+  EXTRACTION
+}
+
+enum LogStatus {
+  STARTED
+  SUCCESS
+  FAILURE
+  SKIPPED
+}
+
+// ============================================================================
+// FEEDBACK & LEARNING
+// ============================================================================
+
+/// Classification feedback for model improvement
+model ClassificationFeedback {
+  id String @id @default(cuid())
+
+  // Feedback details
+  feedbackType   FeedbackType
+  correctType    DocumentType?  // If correction, what's the correct type
+  correctSubtype String?        // If correction, what's the correct subtype
+  accuracyRating Int?           // 1-5 rating of classification accuracy
+  notes          String?        // Free-form feedback notes
+
+  // Context at time of feedback
+  originalType      DocumentType
+  originalSubtype   String?
+  originalConfidence Float
+
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  // Relations
+  classification   Classification @relation(fields: [classificationId], references: [id], onDelete: Cascade)
+  classificationId String
+
+  @@index([feedbackType])
+  @@index([originalType])
+  @@index([correctType])
+  @@index([createdAt])
+}
+
+enum FeedbackType {
+  CORRECTION     // User corrected the classification
+  CONFIRMATION   // User confirmed classification is correct
+  RATING         // User rated accuracy (1-5)
+}
+
+// ============================================================================
+// CUSTOM DOCUMENT TYPES
+// ============================================================================
+
+/// Custom document type definitions per organization
+model CustomDocumentType {
+  id String @id @default(cuid())
+
+  // Type definition
+  name        String   // Display name (e.g., "Lab Results Summary")
+  code        String   @unique // Unique code (e.g., "LAB_RESULTS_SUMMARY")
+  description String   // Purpose description for classification prompt
+
+  // Classification hints
+  parentType    DocumentType?  // Optional base type (for hierarchy)
+  keyIndicators String         // JSON array of key indicators to identify this type
+  examples      String?        // JSON array of example document names
+  priority      Int      @default(0) // Higher priority checked first
+
+  // Extraction schema (optional)
+  extractionSchema String?  // JSON schema for extraction fields
+
+  // Status
+  isActive  Boolean @default(true)
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([isActive])
+  @@index([parentType])
+  @@index([code])
+}

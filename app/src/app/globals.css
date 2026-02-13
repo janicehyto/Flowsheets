@@ -1,6 +1,19 @@
 @import "tailwindcss";
 
+/* Light mode variables */
 :root {
+  --background: #f8f9fc;
+  --foreground: #1a1a2e;
+  --accent-primary: #6366f1;
+  --accent-secondary: #8b5cf6;
+  --surface: #ffffff;
+  --surface-hover: #f1f5f9;
+  --border: rgba(0, 0, 0, 0.1);
+  --text-muted: #64748b;
+}
+
+/* Dark mode variables - applied when html has .dark class */
+html.dark {
   --background: #0a0a0f;
   --foreground: #e4e4ef;
   --accent-primary: #6366f1;
@@ -28,10 +41,11 @@
   box-sizing: border-box;
 }
 
-body {
+html, body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans), system-ui, sans-serif;
+  transition: background-color 0.3s ease, color 0.3s ease;
 }
 
 /* Simple fade animation for results */
@@ -44,7 +58,7 @@ body {
   animation: fadeIn 0.3s ease-out forwards;
 }
 
-/* Scrollbar */
+/* Scrollbar styles */
 ::-webkit-scrollbar {
   width: 6px;
 }
@@ -52,9 +66,17 @@ body {
   background: var(--background);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--text-muted);
+  opacity: 0.3;
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  opacity: 0.5;
+}
+
+/* Smooth theme transitions for all themed elements */
+[class*="bg-"],
+[class*="border-"],
+[class*="text-"] {
+  transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease;
 }
