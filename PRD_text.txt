@@ -1,0 +1,471 @@
+Product Requirements Document (PRD) – CLIN DOC GAP ANALYSIS TOOL
+Document Version: 2.0
+Date: Feb 11, 2026
+
+1. Executive Summary
+The MADE is a specialized tool designed to automate the critical "Gap Analysis" phase of Electronic Health Record (EHR) implementation. Currently, Clinical Consultants manually cross-reference thousands of paper-based legacy documents (flow sheets, progress notes, assessments) against Altera’s Electronic Patient Record (EPR) to identify configuration gaps. This process is labor-intensive, error-prone, and a major bottleneck in "Go-Live" timelines.
+MADE serves as an intelligent ingestion and mapping engine. It utilizes a Hybrid Classification Framework (Rules-Based + Machine Learning) to digitize paper artifacts, extract structured clinical data, and semantically map them to a table-driven reference format that contains the contents of Altera’s EPR contents. The system assigns Confidence Scores to every action, allowing consultants to focus only on high-value "exception handling" rather than rote data entry.
+
+2. Problem Statement & Strategic Context
+2.1. The Problem
+Volume Overload: A typical hospital implementation involves analyzing 500–2,000 unique paper forms.
+Cognitive Load: Consultants must memorize the entire EPR catalog to know if a specific paper field (e.g., "Braden Scale") already exists in the digital system.
+Inconsistency: Gap analyses vary heavily between consultants; one might classify a form as "Nursing Notes" while other calls it "Daily Assessment," leading to duplicate build requests.
+Hidden Gaps: Missing fields are often discovered only after Go-Live, causing clinical risk and emergency configuration requests.
+2.2. Strategic Value
+Accelerated Time-to-Value: Reduces the gap analysis phase from weeks to days.
+Data-Driven Deployments: Creates a structured repository of "what hospitals actually use," informing future Altera product roadmap decisions.
+Scalability: Allows Altera to handle multiple concurrent hospital implementations without linearly scaling the consulting workforce.
+
+3. Vision, Goals & Success Metrics
+3.1. Vision
+To transform the manual "paper-to-digital" migration into an automated, auditable, and intelligent industrial process that ensures 100% clinical data continuity.
+3.2. Goals
+Automate Ingestion: Successfully classify >90% of standard clinical forms without human intervention.
+Standardize Taxonomy: Enforce a strict naming convention for all ingested documents (Type/Subtype).
+Visualize Gaps: Provide an instant "Heat Map" of where the legacy paper system diverges from the standard Altera EPR build.
+Empower Consultants: Shift consultant time from "Data Entry" to "Clinical Workflow Design."
+3.3. Key Performance Indicators (KPIs)
+
+4. Target User Persona
+Primary User: The Clinical Implementation Consultant
+Background: Registered Nurse (RN) or Allied Health Professional turned IT Consultant.
+Context: Works on-site or remotely during the "Discovery Phase" of a project.
+Psychographics: High attention to detail but easily fatigued by repetitive tasks. Values accuracy and patient safety above speed.
+Technical Proficiency: Comfortable with Altera EPR front-end; moderate comfort with Excel; low comfort with raw coding or APIs.
+Secondary User: Implementation Project Manager
+Goal: Tracking progress ("Are we 50% done with the Nursing implementation?").
+Interaction: View-only access to Dashboards and Reports.
+
+5 Business Rules & Logic Engine
+This section defines the strict logic the system uses to classify and extract data, based on the acute_care_document_stepwise_schema v1.1.
+5.1 Step 1: Pre-processing & Layout Analysis
+Before classification, the system must normalize the document and detect structural markers.
+Action: OCR text, Normalize formatting.
+Required Detection:
+Tables: (Boolean: True/False)
+Headings: (List of strings found)
+Bullet Points: (Boolean: True/False)
+5.2 Step 2: Deterministic Classification Rules
+The system shall classify documents into one of four distinct types based on the following IF/THEN logic. The first rule to match returns the classification.
+Clinical Logic Note: Clinical Docs are prioritized over Flowsheets to prevent narrative notes with small embedded vitals tables from being misclassified as Flowsheets.
+5.3 Step 3: Extraction Schema Specifications
+Once classified, the system must extract specific data fields defined below.
+A. Type: Flowsheet
+Data Structure: Rows (Iterative)
+timestamp: (Format: YYYY-MM-DD HH:MM)
+measurement_type: (String)
+value: (String)
+unit: (String)
+Data Structure: Labs
+test_name, result, unit, timestamp
+B. Type: Clinical Documentation (Note)
+Data Structure: Sections
+subjective, objective, assessment, plan, other_notes
+Data Structure: Metadata
+author, date_time, patient_id
+C. Type: Orders
+Data Structure: Orders (Iterative)
+order_type: (Enum: [Medication, Lab, Imaging, Procedure])
+name, dose, route, frequency, priority
+status: (Enum: [Active, Pending, Completed, Cancelled])
+D. Type: Patient Education
+Data Structure: Content
+topic, instructions (List), diagrams (List)
+5.4 Step 4 & 5: Validation & Confidence Scoring
+The system calculates a "Confidence Score" to determine if a human needs to review the document.
+Confidence Logic:
+High: All classification conditions met AND all required fields extracted.
+Medium: Classification conditions met, but some optional fields missing.
+Low: Classification fallback used OR mandatory fields missing.
+Missing Field Flags:
+If a field is detected but empty $\rightarrow$ Flag as Missing
+If a field is partially populated $\rightarrow$ Flag as Incomplete
+
+6. Functional Requirements — Phase 1: Ingestion & Classification
+6.1. Document Intake & Pre-Processing
+FR-1.1: Bulk Upload: Users must be able to drag-and-drop folders containing up to 1,000 PDF/TIFF/JPG files.
+FR-1.2: Metadata Tagging: System must prompt user to tag the batch with:
+Project_ID (e.g., "St. Mary's Implementation")
+Source_Department (e.g., "ICU", "ED")
+FR-1.3: Quality Check: System automatically flags "Unreadable" files (corrupted, <5KB size, password protected) immediately upon upload.
+6.2. Automated Classification
+FR-2.1: Taxonomy Assignment: System assigns a hierarchical classification:
+Level 1 (Type): Flow Sheet, Assessment, Progress Note, Order Set, Consent, Admin.
+Level 2 (Subtype): E.g., Flow Sheet > Vital Signs; Assessment > Fall Risk.
+FR-2.2: Visual Confidence Indicators:
+Green Check: High Confidence.
+Yellow Question Mark: Medium Confidence.
+Red Exclamation: Low Confidence/Exception.
+6.3. The "Exception Handling" Interface
+FR-3.1: Side-by-Side View: The UI displays the scanned PDF on the left and the AI's proposed classification on the right.
+FR-3.2: One-Click Correction: User can select the correct Type/Subtype from a dropdown if the AI is wrong.
+FR-3.3: "Learn" Button: When a user corrects a classification, the system tags that image as a "Golden Record" to retrain the model for that specific hospital.
+
+7. Functional Requirements — Phase 2: Extraction & Mapping
+7.1. Structured Component Extraction
+FR-4.1: Field Detection: System identifies individual data entry points on the paper form:
+Labels (e.g., "Temp", "BP", "O2 Sat").
+Data Types (e.g., Numeric, Checkbox, Free Text, Date/Time).
+FR-4.2: Grouping: System recognizes "Sections" (e.g., grouping "Systolic" and "Diastolic" under "Blood Pressure").
+7.2. EPR Semantic Mapping (The "Gap" Engine)
+FR-5.1: The "Reference Dictionary": The system connects to the CDGA (a structured index of all standard EPR fields).
+FR-5.2: Fuzzy Matching: The AI compares extracted paper fields to EPR fields using semantic similarity:
+Paper: "Heart Beat" $\leftrightarrow$ EPR: "Heart Rate" (Match Score: 98%).
+Paper: "Accucheck" $\leftrightarrow$ EPR: "Point of Care Glucose" (Match Score: 95%).
+FR-5.3: Gap Status Assignment:
+MATCH: Exact clinical equivalent found.
+PARTIAL: Equivalent found, but units/format differ (e.g., Paper uses "Fahrenheit", EPR uses "Celsius").
+GAP: No equivalent found. Flagged for "New Build."
+7.3. The Gap Analysis Dashboard
+FR-6.1: Portfolio View: A dashboard showing:
+Total Documents Ingested.
+% Fully Mapped.
+Top 5 Identified Gaps (by frequency).
+FR-6.2: Build Report Generation: Ability to export a CSV/PDF "Build Spec" containing:
+Missing Field Name.
+Recommended Data Type.
+Source Paper Form (for evidence).
+
+
+
+8. Detailed User Journey (Step-by-Step)
+Phase 0: Onboarding
+Login: Consultant goes on the website.
+Project Context: Selects "Mercy Hospital - ICU Implementation."
+Tutorial: 3-screen overlay explaining "Upload -> Review -> Map."
+Phase 1: Ingestion
+Action: Consultant drags ICU_Packet.pdf (50 pages) or 40 separate documents from a folder labelled “Flowsheets” into the upload zone.
+Feedback: Progress bar shows "Splitting pages... OCR running... Classifying..."
+Result: 48 pages are green (Auto-Classified). 2 pages are yellow (Ambiguous).
+Phase 2: Review (The "Human-in-the-Loop")
+Action: Consultant clicks "Review Pending Items (2)." The document pops up.
+Interaction:
+Doc A: AI says "Progress Note?" Consultant sees it is actually a "Consult Note." Selects "Consult Note" from dropdown. Click "Confirm."
+Doc B: AI says "Flow Sheet." Consultant agrees. Click "Confirm."
+Completion: "All documents classified."
+Phase 3: Mapping & Gaps
+Action: Consultant navigates to "Gap Analysis" tab.
+View: System shows the "ICU Vitals Sheet."
+"Heart Rate" $\rightarrow$ Mapped to sys_vital_hr.
+"Pain Level" $\rightarrow$ Mapped to sys_pain_score.
+"Sedation Agitation Scale (SAS)" $\rightarrow$ FLAGGED RED: GAP DETECTED.
+Resolution: Consultant clicks the Red Flag. System asks: "Create New Build Request?" Consultant clicks "Yes."
+Outcome: Item is added to the "To-Build" list for the configuration team.
+
+9. Non-Functional Requirements
+9.1. Security & Compliance
+NFR-1: HIPAA Compliance: Although the tool is for blank forms, the system must assume accidental PHI upload. Implement automated PII/PHI Redaction (blurring names, DOBs, MRNs) during the OCR phase.
+NFR-2: Audit Trail: All user actions (upload, re-classification, gap confirmation) must be logged with timestamp and User ID.
+9.2. Performance
+NFR-3: Latency: OCR and Classification for a single page must complete in < 10 seconds.
+NFR-4: Availability: System uptime SLA of 99.9% during business hours (8 AM - 6 PM EST).
+9.3. Usability
+NFR-5: Accessibility: UI must support high-contrast modes for prolonged viewing.
+NFR-6: Zoom/Pan: The document viewer must support smooth deep-zoom for reading bad handwriting.
+
+10. Data Schema (JSON Output Example)
+When the AI processes a document, it generates a structured JSON object. This is the core data asset.
+JSON
+{
+  "document_id": "doc_8823_xyz",
+  "metadata": {
+    "site": "General_Hospital",
+    "upload_date": "2026-02-11",
+    "uploaded_by": "consultant_jane_doe"
+  },
+  "classification": {
+    "primary_type": "Flow Sheet",
+    "subtype": "Vitals Monitoring",
+    "confidence_score": 0.94,
+    "method": "hybrid_rules_match"
+  },
+  "extracted_content": [
+    {
+      "field_label": "Temperature",
+      "data_type": "Numeric",
+      "location_bbox": [100, 200, 150, 220],
+      "epr_mapping": {
+        "status": "MATCH",
+        "target_field_id": "vitals_temp_c",
+        "match_confidence": 0.98
+      }
+    },
+    {
+      "field_label": "Comfort Scale",
+      "data_type": "Likert 1-5",
+      "location_bbox": [100, 300, 150, 320],
+      "epr_mapping": {
+        "status": "GAP",
+        "target_field_id": null,
+        "recommendation": "Build new observation_term"
+      }
+    }
+  ]
+}
+
+11. Risks & Mitigation Strategies
+
+12. Roadmap & Phasing
+Phase 1 (MVP): Ingestion, Rules-Based Classification, Basic Exception Handling.
+Phase 1.5: Enhanced Dashboarding & Reporting.
+Phase 2: Deep Semantic Mapping to EPR, Gap Analysis Logic, "Build Spec" Export.
+Phase 3: Integration with live EPR (Bi-directional sync), Handwriting Recognition (ICR).
+
+Phase 1 Critical Enhancements — Trust, Transparency & Workflow Efficiency
+1. Field-Level Extraction Verification (“Drill-Down View”)
+Objective
+To enable clinical consultants to verify AI-extracted structured components directly against the original scanned document, ensuring clinical accuracy, safety, and user trust.
+Functional Requirements
+FR-X.1 Interactive Side-by-Side Interface
+The system shall provide a document detail view displaying:
+Left pane: high-resolution viewer of the original scanned document (PDF/Image)
+Right pane: structured list of extracted components including field label, data type, extracted value (if present), and confidence indicator
+FR-X.2 Source Highlighting
+Selecting an extracted field in the list (right) automatically highlights the corresponding region on the original scan (left). 
+FR-X.3 Inline Editing & Overrides
+Users shall be able to:
+Users can manually correct OCR errors or add missed fields by selecting a region on the scan.
+Edit extracted text or field labels directly within the structured list
+Reject incorrectly extracted elements
+Add missed fields by selecting a region on the scanned document and defining the field metadata
+FR-X.4 Audit Logging
+All user edits and overrides shall be captured in the system audit trail for traceability and model improvement.
+
+2. Failed Read & Low-Confidence Root Cause Classification
+Objective
+To improve transparency, troubleshooting, and continuous AI performance by explicitly categorizing the reasons for document processing failures or low-confidence outputs.
+Functional Requirements
+FR-Y.1 Failure Reason Taxonomy
+The system shall assign one or more standardized root cause tags to any document or field that fails processing or falls below confidence thresholds, including but not limited to:
+Unreadable scan quality
+OCR extraction failure
+Unsupported layout or structure
+Ambiguous classification
+Incomplete or corrupted file
+FR-Y.2 Exception Queue Metadata
+Each item in the Exception Handling Queue shall display its associated root cause(s) alongside confidence scores.
+FR-Y.3 Reporting & Analytics
+The system shall provide summary metrics on failure types to support quality monitoring and model optimization.
+
+3. Batch Review & Correction Capabilities
+Objective
+To enable efficient processing of high-volume, structurally similar documents commonly encountered in hospital implementations.
+Functional Requirements
+FR-Z.1 Bulk Approval
+Users shall be able to approve classifications, extractions, and mappings in bulk for groups of documents exceeding predefined confidence thresholds.
+FR-Z.2 Pattern-Based Corrections
+When a user corrects a classification, extracted field, or mapping, the system shall offer the option to apply the same correction to all similar documents within the current batch or project.
+FR-Z.3 Similarity Detection
+The system shall automatically identify documents with similar layout structures and content patterns to support batch operations.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+--- TABLE ---
+Metric Categories | Specific KPI | Target
+Efficiency | Time to complete full Gap Analysis (per 100 docs) | < 4 Hours (currently ~20+ hours)
+Accuracy | Document Classification Accuracy (F1 Score) | > 95%
+User Engagement | % of "Low Confidence" items resolved within 24 hours | > 80%
+System Health | Processing Success Rate (OCR/Ingestion) | 99.9%
+Business Impact | Reduction in "Emergency Build Requests" post-Go-Live | 40% reduction YoY
+
+--- TABLE ---
+Priority | Priority | Document Type | Document Type | Rule Condition A (Structure) | Rule Condition A (Structure) | Rule Condition B (Keywords)
+1 | 1 | Clinical Doc | Clinical Doc | Headings contains ANY: 'HPI', 'Assessment', 'Plan', 'Progress Note', 'Objective' | Headings contains ANY: 'HPI', 'Assessment', 'Plan', 'Progress Note', 'Objective' | Text contains ANY: 'diagnosis', 'assessment', 'plan', 'subjective', 'objective'
+2 | 2 | Flowsheet | Flowsheet | Table_Detected = TRUE | Table_Detected = TRUE | Text contains ANY: 'vital', 'blood pressure', 'temperature', 'pulse', 'intake', 'output', 'lab'
+3 | 3 | Orders | Orders | Table_Detected = TRUE OR Bullet_Points = TRUE | Table_Detected = TRUE OR Bullet_Points = TRUE | Text contains ANY: 'order', 'dose', 'frequency', 'route', 'lab', 'medication', 'procedure'
+4 | 4 | Patient Education | Patient Education | Bullet_Points = TRUE | Bullet_Points = TRUE | Text contains ANY: 'patient education', 'instructions', 'teach', 'self-care'
+Fallback | Unknown | Unknown | None of the above match. | None of the above match. | N/A | N/A
+
+--- TABLE ---
+Risk | Impact | Mitigation Strategy
+"Dirty" Scans | AI fails to read text due to coffee stains, fax headers, or skew. | Implement "Image Pre-processing" (de-skewing, contrast enhancement) before OCR. Add manual "Retake" request flag.
+Clinician Distrust | Consultants ignore AI results and manually review everything, negating efficiency gains. | Expose "Explainability" tooltips ("Why did we classify this? Because we found keyword 'Braden'").
+Mapping Errors | AI incorrectly maps "Weight" (kg) to "Weight" (lbs), causing clinical safety risk. | All mappings are "Suggestions" only. A human consultant must click "Approve" for the final build spec.
+Custom Forms | A hospital uses a completely non-standard form that breaks the rules engine. | The "Exception Queue" handles this. Over time, the ML model learns these edge cases.
