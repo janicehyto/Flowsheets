@@ -259,6 +259,114 @@ When a user corrects a classification, extracted field, or mapping, the system s
 FR-Z.3 Similarity Detection
 The system shall automatically identify documents with similar layout structures and content patterns to support batch operations.
 
+13. Feature: Generic Flowsheet Extraction & Normalization Engine
+
+13.1 Objective
+To develop a specialty-agnostic AI extraction model capable of converting grid-based paper flowsheets (e.g., Labour Records, ICU Flowsheets) into normalized, time-series data. The output must support direct Excel import, pivot table generation, and automated gap analysis against Electronic Patient Record (EPR) exports.
+
+13.2 Core Extraction Philosophy
+The system must treat a flowsheet not as a static document to be visually replicated, but as a time-series data structure containing grouped measurement domains.
+Constraint: The AI must not attempt to replicate the visual grid (Wide Format).
+Requirement: The AI must extract data in Long Format (Normalized Row-Based).
+
+13.3 Functional Requirements: Data Elements
+To ensure the model is generic and reusable across specialties (Labour, ICU, Post-op), the system shall extract the following seven entities for every detected data point:
+
+13.3.1 Document Metadata
+Purpose: Linkage and identification.
+Fields: Document Title, Patient ID (if present), Date of Record, Page Number, Section Name.
+
+13.3.2 Time Axis (Primary Key)
+Purpose: To anchor every measurement to a specific moment.
+Logic:
+  Extract column headers (e.g., 00:00, 00:15).
+  Convert to absolute timestamps where a date is provided.
+  Handle varying time increments (15m, 30m, 1h).
+
+13.3.3 Measurement Domain
+Purpose: Logical grouping of rows for Excel filtering.
+Logic: Identify section headers to tag rows.
+Example: Maternal Assessment, Fetal Assessment, Hydration, Supportive Care.
+
+13.3.4 Measurement Labels (Dual-Extraction)
+Purpose: To enable both auditing (Raw) and mapping (Normalized).
+Fields:
+  raw_label: The exact text as printed on the paper (e.g., "FHR (bpm)").
+  normalized_label: A standardized, lower-snake_case key for database matching (e.g., fetal_heart_rate).
+
+13.3.5 Values
+Purpose: The clinical data point.
+Types:
+  Numeric (e.g., 145).
+  Categorical Text (e.g., Clear, Meconium).
+  Boolean/Checkbox (e.g., check-mark converts to true, null-symbol converts to false).
+
+13.3.6 Units
+Purpose: Clinical accuracy.
+Logic: Extract explicit units (e.g., degrees-C) or infer from row headers if implied.
+
+13.3.7 Entry Status
+Purpose: Gap analysis fidelity.
+Enum: recorded | blank | illegible | not_applicable.
+
+13.4 Data Schema Specifications
+The extraction output must adhere to the following JSON schema to ensure parsing compatibility with Excel.
+JSON
+{
+  "document_type": "flowsheet",
+  "document_title": "Labour Record",
+  "time_points": ["10:00", "10:15", "10:30"],
+  "entries": [
+    {
+      "timestamp": "2023-10-27T10:00:00",
+      "domain": "maternal_assessment",
+      "raw_label": "Temp",
+      "normalized_label": "temperature",
+      "value": "37.5",
+      "unit": "C",
+      "entry_status": "recorded",
+      "page_number": 1
+    },
+    {
+      "timestamp": "2023-10-27T10:15",
+      "domain": "fetal_assessment",
+      "raw_label": "FHR",
+      "normalized_label": "fetal_heart_rate",
+      "value": "145",
+      "unit": "bpm",
+      "entry_status": "recorded",
+      "page_number": 1
+    }
+  ]
+}
+
+13.5 Output Transformation Logic (Excel Mapping)
+The system shall process the JSON output into two distinct Excel structures to support the user's Gap Analysis workflow.
+
+View A: Normalized Data (For Analysis)
+Format: Long (Unpivoted).
+Use Case: Matching against EPR exports.
+Structure: Timestamp | Domain | Normalized Label | Value | Unit | Status
+
+View B: Audit Trail (For Verification)
+Format: Long (Unpivoted).
+Use Case: Verifying OCR accuracy against the original paper.
+Structure: Page | Raw Label | Value | Original Location
+
+13.6 Gap Analysis Enablement
+To enable the comparison between Paper and EPR, the system must utilize the normalized_label to create a Mapping Table:
+1. Extract unique normalized_label list from Paper extraction.
+2. Ingest Column Headers from EPR Excel export.
+3. Generate Comparison Table:
+   Normalized Key (Paper) | EPR Column Match | Status
+   fetal_heart_rate       | FHR_sys_01       | Mapped
+   cervical_dilation      | Cerv_Dil_cm      | Mapped
+   sedation_score         | null             | GAP (Missing in EPR)
+
+13.7 Document Classification Logic
+To differentiate between flowsheet types (e.g., Labour vs. ICU) without explicit user input, the system shall analyze the Domain Density:
+Labour Record: High density of dilation, effacement, station, FHR.
+General Vitals: High density of BP, HR, SpO2, Temp.
 
 
 

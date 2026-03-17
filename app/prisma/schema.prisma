@@ -125,7 +125,8 @@ model Extraction {
   documentId String   @unique
 
   // Extracted field indexes (flattened for queryability)
-  extractedFields ExtractionField[]
+  extractedFields    ExtractionField[]
+  flowsheetEntries   FlowsheetEntry[]
 
   @@index([schemaUsed])
   @@index([isValid])
@@ -147,6 +148,51 @@ model ExtractionField {
 
   @@index([fieldPath])
   @@index([extractionId])
+}
+
+/// Normalized flowsheet extraction entries (Long Format per PRD §13)
+/// Each row = one measurement at one time point
+model FlowsheetEntry {
+  id String @id @default(cuid())
+
+  // Time Axis (§13.3.2)
+  timestamp String   // ISO datetime or time string (e.g., "2023-10-27T10:00:00" or "10:00")
+
+  // Measurement Domain (§13.3.3)
+  domain String      // Logical group, e.g., "maternal_assessment", "fetal_assessment"
+
+  // Measurement Labels — Dual Extraction (§13.3.4)
+  rawLabel        String   // Exact text from paper, e.g., "FHR (bpm)"
+  normalizedLabel String   // Standardized key, e.g., "fetal_heart_rate"
+
+  // Value (§13.3.5)
+  value     String?  // The clinical data point (numeric, text, or boolean as string)
+  valueType String   @default("string") // "numeric" | "categorical" | "boolean"
+
+  // Unit (§13.3.6)
+  unit String?       // e.g., "bpm", "C", "mmHg"
+
+  // Entry Status (§13.3.7)
+  entryStatus String @default("recorded") // "recorded" | "blank" | "illegible" | "not_applicable"
+
+  // Document Metadata (§13.3.1)
+  pageNumber Int     @default(1)
+
+  // Confidence
+  confidence Float?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  // Relations
+  extraction   Extraction @relation(fields: [extractionId], references: [id], onDelete: Cascade)
+  extractionId String
+
+  @@index([extractionId])
+  @@index([domain])
+  @@index([normalizedLabel])
+  @@index([entryStatus])
+  @@index([timestamp])
 }
 
 /// Batch processing group

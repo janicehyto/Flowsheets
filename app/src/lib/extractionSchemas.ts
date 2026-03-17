@@ -173,6 +173,102 @@ const intakeOutputSchema: ExtractionSchema = {
         {{outputSchema}}`
 };
 
+// ============================================================================
+// GENERIC FLOWSHEET SCHEMA (PRD §13 — Long Format Normalized Extraction)
+// ============================================================================
+
+const genericFlowsheetSchema: ExtractionSchema = {
+    documentType: "Flowsheet",
+    subtype: "Generic",
+    fields: [
+        { name: "Timestamp", path: "entries[].timestamp", type: "string", required: true, description: "ISO datetime or time string" },
+        { name: "Domain", path: "entries[].domain", type: "string", required: true, description: "Measurement domain group" },
+        { name: "Raw Label", path: "entries[].raw_label", type: "string", required: true, description: "Exact text from paper" },
+        { name: "Normalized Label", path: "entries[].normalized_label", type: "string", required: true, description: "Standardized lower_snake_case key" },
+        { name: "Value", path: "entries[].value", type: "string", required: false, description: "Clinical data point" },
+        { name: "Unit", path: "entries[].unit", type: "string", required: false, description: "Measurement unit" },
+        { name: "Entry Status", path: "entries[].entry_status", type: "string", required: true, validation: { enum: ["recorded", "blank", "illegible", "not_applicable"] } },
+        { name: "Page Number", path: "entries[].page_number", type: "number", required: false, validation: { min: 1 } },
+    ],
+    outputSchema: `{
+        "document_type": "flowsheet",
+        "document_title": "string (e.g., Labour Record, ICU Vitals)",
+        "patient_id": "string or null",
+        "date_of_record": "ISO date string or null",
+        "time_points": ["string array of detected time column headers"],
+        "entries": [
+            {
+                "timestamp": "ISO datetime or time string (e.g., 2023-10-27T10:00:00 or 10:00)",
+                "domain": "lower_snake_case domain group (e.g., maternal_assessment, fetal_assessment, vitals, hydration)",
+                "raw_label": "exact text as printed on the paper (e.g., FHR (bpm))",
+                "normalized_label": "standardized lower_snake_case key (e.g., fetal_heart_rate)",
+                "value": "string representation of the clinical value (e.g., 145, Clear, true)",
+                "unit": "string unit (e.g., bpm, C, mmHg) or null",
+                "entry_status": "recorded | blank | illegible | not_applicable",
+                "page_number": 1
+            }
+        ]
+    }`,
+    promptTemplate: `You are a clinical data extraction specialist using Gemini 2.5.
+
+You are analyzing a scanned paper-based clinical flowsheet. Your task is to extract ALL data into LONG FORMAT (one row per measurement per time point).
+
+## CRITICAL RULES
+1. Do NOT replicate the visual grid (Wide Format). Output MUST be Long Format (Normalized Row-Based).
+2. Every cell in the grid becomes its own entry — including BLANK cells.
+3. You must extract ALL 7 data elements for every entry.
+
+## STEP-BY-STEP EXTRACTION PROCESS
+
+### Step 1: Detect Time Axis
+- Find the column headers representing time points (e.g., 00:00, 00:15, 10:00, 10:15, 10:30).
+- Note varying increments (15-minute, 30-minute, hourly).
+- If a date is visible on the document, combine it with the time to produce ISO timestamps.
+- List all detected time points in the "time_points" array.
+
+### Step 2: Identify Measurement Domains
+- Look for section headers or visual groupings on the flowsheet.
+- Assign each group a lower_snake_case domain name.
+- Examples: maternal_assessment, fetal_assessment, vitals, hydration, supportive_care, medications, intake_output, pain_assessment, neurological
+
+### Step 3: Dual-Extract Labels
+For each row on the flowsheet:
+- "raw_label": Copy the EXACT text as printed (e.g., "FHR (bpm)", "Temp °C", "BP sys/dia")
+- "normalized_label": Convert to a standardized lower_snake_case key for database matching (e.g., "fetal_heart_rate", "temperature", "blood_pressure_systolic")
+
+### Step 4: Extract Values
+For each cell at the intersection of a row and time column:
+- Numeric values: record as-is (e.g., "145", "37.5")
+- Categorical text: record exactly (e.g., "Clear", "Meconium")
+- Checkmarks/ticks (√, ✓, X): convert to "true"
+- Empty circles or null symbols (Ø, O): convert to "false"
+- If the cell is empty: set value to null and entry_status to "blank"
+- If the cell is unreadable: set value to null and entry_status to "illegible"
+
+### Step 5: Infer Units
+- Extract explicit units from the label (e.g., "(bpm)" → unit: "bpm")
+- If units are implied by the row header (e.g., "Temp" in a section marked °C), use that unit
+- If no unit is determinable, set to null
+
+### Step 6: Flag Entry Status
+For EVERY cell:
+- "recorded": A value is clearly written
+- "blank": The cell exists but is empty (no value entered)
+- "illegible": Text/marks are present but cannot be confidently read
+- "not_applicable": The cell is struck through, marked N/A, or structurally excluded
+
+## DOCUMENT METADATA
+- Extract the document title if visible (e.g., "Labour Record", "ICU Flowsheet")
+- Extract patient ID if present
+- Extract the date of the record if visible
+- Note the page number
+
+Return ONLY valid JSON matching this schema:
+{{outputSchema}}`
+};
+
+export { genericFlowsheetSchema };
+
 // Clinical Documentation Schemas
 const progressNoteSchema: ExtractionSchema = {
     documentType: "Clinical Documentation",
@@ -449,6 +545,7 @@ const medicationGuideSchema: ExtractionSchema = {
 // Schema Registry
 const schemaRegistry: ExtractionSchema[] = [
     // Flowsheets
+    genericFlowsheetSchema,
     vitalSignsSchema,
     intakeOutputSchema,
     // Clinical Documentation
@@ -466,7 +563,7 @@ const schemaRegistry: ExtractionSchema[] = [
 
 // Default schemas for each document type (when subtype doesn't match)
 const defaultSchemas: Record<string, ExtractionSchema> = {
-    "Flowsheet": vitalSignsSchema,
+    "Flowsheet": genericFlowsheetSchema,
     "Clinical Documentation": progressNoteSchema,
     "Orders": generalOrdersSchema,
     "Patient Education": dischargeInstructionsSchema,
